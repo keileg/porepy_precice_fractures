@@ -1,0 +1,14 @@
+{
+  "run_root": "field_size_study",
+  "sweeps": [
+    {
+      "lx_mm": [40],
+      "mean_aperture": [1.0],
+      "factor": [2],
+      "nz": [20],
+      "pressure_grad": [1, 5, 10, 50, 100, 500 ],
+      "lambda_abs": [2.0 ],
+      "amplitude": [0.2 ]
+    }
+  ]
+}

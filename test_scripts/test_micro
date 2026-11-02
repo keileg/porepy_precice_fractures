@@ -1,6 +1,6 @@
 #!/bin/env python3
 
-from micro import MicroSimulation
+from micro.micro import MicroSimulation
 import argparse
 
 p = argparse.ArgumentParser()

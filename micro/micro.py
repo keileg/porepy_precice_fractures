@@ -10,9 +10,10 @@ from foamlib import DimensionSet, FoamCase, FoamFile
 from foamlib.postprocessing.load_tables import functionobject, load_tables
 from rich import get_console
 
-from example_flow.makeFractureSTL import make_fitted_from_top_bot, makeFracture
-from compute_dispersion import breakthrough_properties
-from cacheDB import MicroCache
+from helpers.example_flow.makeFractureSTL import make_fitted_from_top_bot, makeFracture
+from helpers.compute_dispersion import breakthrough_properties
+from helpers.cacheDB import MicroCache
+from helpers.cubic_law import cubic_law_flux
 
 
 cGradTol = 1e-5
@@ -30,7 +31,7 @@ get_console().quiet = True
 
 
 class MicroSimulation:
-    _shared_cache = MicroCache("./micro-cache/results.sqlite")
+    _shared_cache = MicroCache("./helpers/micro-cache/results.sqlite")
 
     def __init__(self, sim_id):
         """
@@ -68,7 +69,7 @@ class MicroSimulation:
             "scalar_solver_active": scalar_solver_active,
         }
 
-        micro_flux = dp * thickness**3 / (12.0 * 1e-3)
+        micro_flux = 0
         micro_dispersion = 0
 
         if flow_solver_active:
@@ -159,6 +160,21 @@ class MicroSimulation:
                     self._shared_cache.store(
                         cache_inputs_flow, {"flux": micro_flux, "dispersion": 1e-9}
                     )
+        else:
+            self.copy_flow_case()
+            fc = FoamCase(self._root_path_flow)
+
+            # generate fracture geometry and mesh
+            x, y, t, b = makeFracture(
+                aperture=thickness * 1000,  # it uses mm
+                shear=1.0,
+                disc=0.5,
+                roughness=0.2,
+                lambda_abs=2.0,
+                lx=dx * 1000,
+            )
+
+            micro_flux = cubic_law_flux(dp, t, b, method="T_harmonic_arithmetic")
 
         # print("micro dispersion coefficient:", micro_dispersion, " bei flux", micro_flux," tracer grad:", abs(tracer_fraction_grad), " and dp", abs(dp))
         return {"flux": micro_flux, "dispersion": micro_dispersion}
@@ -173,7 +189,7 @@ class MicroSimulation:
                 f"Incomplete OpenFOAM case for simulation {self._sim_id}: flow exists"
             )
 
-        FoamCase("./example_flow").clone(self._root_path_flow)
+        FoamCase("./helpers/example_flow").clone(self._root_path_flow)
         self._flow_case_created = True
         print(f"Sim {self._sim_id} flow case created")
 
@@ -187,7 +203,7 @@ class MicroSimulation:
                 f"Incomplete OpenFOAM case for simulation {self._sim_id}: scalar solver exists"
             )
 
-        FoamCase("./example_scalar").clone(self._root_path_scalar)
+        FoamCase("./helpers/example_scalar").clone(self._root_path_scalar)
         self._scalar_case_created = True
         print(f"Sim {self._sim_id} scalar case created.")
 

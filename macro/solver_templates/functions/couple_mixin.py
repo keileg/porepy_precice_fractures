@@ -2,10 +2,10 @@ from __future__ import annotations
 
 from typing import Sequence, Union, cast
 
-import numpy as np
 import porepy as pp
 import scipy.sparse as sps
-from shared_operator import pressure_gradient_matrix
+
+from solver_templates.functions.operator_on_ff_face import pressure_gradient_matrix
 
 
 class LinearProblemMixin:
@@ -83,7 +83,6 @@ class FaceTransmissibilityFluxMixin:
 class FaceDispersionMixin:
 
     face_dispersion_cpl = "face_dispersion"
-    face_dispersion_no_cpl = "face_dispersion_mask"
 
     def _tracer_fraction_gradient_matrix(
         self, domains: list[pp.Grid]
@@ -116,12 +115,8 @@ class FaceDispersionMixin:
             name=self.face_dispersion_cpl,
             domains=domains,
         )
-        mask = pp.ad.TimeDependentDenseArray(
-            name=self.face_dispersion_no_cpl,
-            domains=domains,
-        )
 
-        dispersive_flux = mask * dispersion * gradient
+        dispersive_flux = dispersion * gradient
         flux += dispersive_flux
         flux.set_name(f"component_flux_{component.name}_with_dispersion")
         return flux

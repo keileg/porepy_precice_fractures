@@ -1,0 +1,23 @@
+{
+  "run_root": "sensitivity_study",
+  "sweeps": [
+    {
+      "lx_mm": [40],
+      "mean_aperture": [0.8, 1.2, 1.0],
+      "factor": [2],
+      "nz": [20],
+      "pressure_grad": [0.1],
+      "lambda_abs": [2.0],
+      "amplitude": [0.2]
+    },
+    {
+      "lx_mm": [40],
+      "mean_aperture": [1.0],
+      "factor": [2],
+      "nz": [20],
+      "pressure_grad": [0.1],
+      "lambda_abs": [2.0],
+      "amplitude": [0.1, 0.2, 0.3]
+    }
+  ]
+}

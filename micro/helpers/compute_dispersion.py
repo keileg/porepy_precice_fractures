@@ -72,7 +72,3 @@ def breakthrough_properties(
     )
 
     return dispersion
-
-
-if __name__ == "__main__":
-    breakthrough_properties(".")

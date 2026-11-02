@@ -3,34 +3,10 @@
 import numpy as np
 from pysimfrac import SimFrac
 from pathlib import Path
-import classy_blocks as cb
 import argparse
-import io
-import matplotlib.pyplot as plt
 
 SEED = 42
 _ly = 10
-
-
-def print_fracture_aperture_metrics(fracture, top_m, bottom_m):
-    def format_value(value):
-        if value is None:
-            return "None"
-        return f"{value:0.6g}"
-
-    fracture.top = top_m * 1000
-    fracture.bottom = bottom_m * 1000
-    fracture.aperture = fracture.top - fracture.bottom
-    fracture.mean_aperture = float(np.mean(fracture.aperture))
-
-    fracture.get_effective_aperture("gmean")
-    fracture.get_effective_aperture("hmean")
-
-    fracture.compute_acf(surface="aperture", num_lags=20)
-    acf = fracture.acf["aperture"]
-    print("Aperture correlation length")
-    print(f"  x: {format_value(acf['x']['correlation'])} {fracture.units}")
-    print(f"  y: {format_value(acf['y']['correlation'])} {fracture.units}")
 
 
 def makeFracture(
@@ -58,8 +34,8 @@ def makeFracture(
     fracture.create_fracture()
 
     fracture.compute_moments()
-    fig, ax = fracture.plot_surface_pdf(surface="aperture")
-    fig.savefig(fname="surface")
+    # fig, ax = fracture.plot_surface_pdf(surface="aperture")
+    # fig.savefig(fname="surface")
 
     # transform mm to m to be consistent with openfoam
     top = fracture.top / 1000
@@ -73,8 +49,6 @@ def makeFracture(
     bottom = midpoint - 0.5 * aperture_field
 
     assert (top > bottom).all()
-    print_fracture_aperture_metrics(fracture, top, bottom)
-    # fracture.plot_acf(surface="aperture", figname="acf")
 
     # To build periodic geometry in y-direction for OpenFOAM, need to add the back in front of current front.
     # shape changes from (ny, nx) -> (ny+1, nx+1)
@@ -86,8 +60,6 @@ def makeFracture(
     y = np.arange(fracture.ny + 1, dtype=float) * fracture.h / 1000.0
 
     X, Y = np.meshgrid(x, y)
-
-    print("Mesh AABB")
 
     return X, Y, top, bottom
 
