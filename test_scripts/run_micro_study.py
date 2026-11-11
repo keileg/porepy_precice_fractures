@@ -16,10 +16,14 @@ from foamlib import FoamCase, FoamFile
 from foamlib.postprocessing.load_tables import functionobject, load_tables
 
 from micro.helpers.compute_dispersion import breakthrough_properties
-from micro.helpers.example_flow.makeFractureSTL import makeFracture, make_fitted_from_top_bot
+from micro.helpers.example_flow.makeFractureSTL import (
+    makeFracture,
+    make_fitted_from_top_bot,
+)
 
 BASE_CASE_FLOW = Path("../micro/example_flow")
 BASE_CASE_SCALAR = Path("../micro/example_scalar")
+
 
 @dataclass(frozen=True)
 class StudyPoint:
@@ -30,6 +34,7 @@ class StudyPoint:
     pressure_grad: float
     lambda_abs: float
     amplitude: float
+
 
 @dataclass
 class StudyResult:
@@ -42,7 +47,7 @@ class StudyResult:
     amplitude: float
     time_cost: float | None
     flux: float | None
-    dispersion: float|None
+    dispersion: float | None
     status: str
 
 
@@ -53,13 +58,14 @@ def case_name(point: StudyPoint) -> str:
         f"_factor{point.factor:g}_nz{point.nz:g}_dp{point.pressure_grad:g}_lmd{point.lambda_abs:g}_amp{point.amplitude:g}"
     )
 
+
 def run_study_case(
     run_root: Path,
     point: StudyPoint,
 ) -> StudyResult:
     name = case_name(point)
-    case_dir = run_root/name
-    
+    case_dir = run_root / name
+
     if case_dir.exists():
         print(f"Skipping {name}: case directory already exists")
 
@@ -76,12 +82,12 @@ def run_study_case(
             dispersion=None,
             status="skipped: case directory exists",
         )
-    
-    case_dir_flow = case_dir/"flow"
-    case_dir_scalar = case_dir/"scalar"
+
+    case_dir_flow = case_dir / "flow"
+    case_dir_scalar = case_dir / "scalar"
     FoamCase(BASE_CASE_FLOW).clone(case_dir_flow)
     FoamCase(BASE_CASE_SCALAR).clone(case_dir_scalar)
-    
+
     start_time = time.perf_counter()
     outlet_phi_per_width = None
     micro_dispersion = None
@@ -89,25 +95,31 @@ def run_study_case(
     try:
         fc = FoamCase(case_dir_flow)
         x, y, t, b = makeFracture(
-            aperture=point.mean_aperture, # it uses mm
+            aperture=point.mean_aperture,  # it uses mm
             shear=1.0,
             disc=0.5,  # Preserves the original fracture generation setting
             roughness=point.amplitude,
             lx=point.lx_mm,
-            lambda_abs=point.lambda_abs
+            lambda_abs=point.lambda_abs,
         )
-        make_fitted_from_top_bot(x, y, t, b, case_dir_flow / "system/blockMeshDict", point.factor, point.nz)
+        make_fitted_from_top_bot(
+            x, y, t, b, case_dir_flow / "system/blockMeshDict", point.factor, point.nz
+        )
 
-        fc[0]["p"].boundary_field["inlet"].value = point.pressure_grad * (point.lx_mm / 1000.0) / 1000.0
+        fc[0]["p"].boundary_field["inlet"].value = (
+            point.pressure_grad * (point.lx_mm / 1000.0) / 1000.0
+        )
 
         fc.run()
-        
+
         # read flux am outlet from postprocessing results
-        file = functionobject(file_name="surfaceFieldValue.dat", folder="outletFlowRate")
+        file = functionobject(
+            file_name="surfaceFieldValue.dat", folder="outletFlowRate"
+        )
         fluxes = load_tables(source=file, dir_name=case_dir_flow)
         flux = fluxes.iloc[-1]["sum(phi)"]  # m^3/s
         outlet_phi_per_width = flux / 0.01
-        
+
         # read max.(Co) to be used for time step approximation in scalarTransportFoam
         file = functionobject(file_name="volFieldValue.dat", folder="fieldMaxCo")
         maxCo = load_tables(source=file, dir_name=case_dir_flow).iloc[-1]["max(Co)"]
@@ -123,7 +135,7 @@ def run_study_case(
         # copy mesh
         scalar_mesh = fs.path / "constant" / "polyMesh"
         copytree(fc.path / "constant" / "polyMesh", scalar_mesh)
-        
+
         # set time step and end time
         scalar_time_step = 1.0 / maxCo
         with FoamFile(fs.path / "system" / "controlDict") as f:
@@ -133,7 +145,9 @@ def run_study_case(
         fs.run()
 
         # read T flux at outlet
-        micro_dispersion = breakthrough_properties(case_dir_scalar, point.lx_mm/1000, "outletFlux")
+        micro_dispersion = breakthrough_properties(
+            case_dir_scalar, point.lx_mm / 1000, "outletFlux"
+        )
 
         status = "finished"
     except subprocess.CalledProcessError as exc:
@@ -155,6 +169,7 @@ def run_study_case(
         time_cost=time_cost,
         status=status,
     )
+
 
 def write_summary(path: Path, results: list[StudyResult]) -> None:
     if not results:

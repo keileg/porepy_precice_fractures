@@ -53,49 +53,68 @@ class BreakthroughCurve:
         self.file.close()
 
 
-class FractureTipBTC:
-    """Tracer fraction at the tip of internal fracture"""
+class TipFlux:
+    """Write tip values with cells/faces as rows and time steps as columns."""
 
-    def __init__(
-        self, model: Any, tracer_component: Any, path: Path, *, subdomain: pp.Grid
-    ):
+    def __init__(self, path: Path, y: np.ndarray):
+        self.path = Path(path)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+
+        self.y = y
+        self.times = []
+        self.values = []
+
+    def write(self, time: float, values: np.ndarray) -> None:
+        self.times.append(float(time))
+        self.values.append(np.asarray(values, dtype=float).copy())
+
+        with self.path.open("w", newline="") as f:
+            writer = csv.writer(f)
+
+            writer.writerow(["y"] + [f"t={t:g}" for t in self.times])
+
+            for i, yi in enumerate(self.y):
+                writer.writerow([float(yi)] + [float(v[i]) for v in self.values])
+
+    def close(self) -> None:
+        pass
+
+
+class FractureTipBTC:
+    """Tracer fraction in the last fracture-cell column before the tip."""
+
+    def __init__(self, model, tracer_component, path, *, subdomain):
         self.model = model
         self.component = tracer_component
         self.sd = subdomain
+
         x = subdomain.cell_centers[0]
-        # Cells nearest the tip in x; this does not assume the tip is an external BC.
-        self.cells = np.flatnonzero(
-            np.isclose(x, x.max(), rtol=0, atol=1e-10 * max(1.0, np.ptp(x)))
-        )
-        if self.cells.size == 0:
-            raise ValueError("No fracture tip cells found.")
+        y = subdomain.cell_centers[1]
 
-        path = Path(path)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        self.file = path.open("w", newline="")
-        self.writer = csv.writer(self.file)
-        self.writer.writerow(["time_s", "tracer_fraction_at_fracture_tip"])
+        # Last fracture-cell column
+        cells = np.flatnonzero(np.isclose(x, x.max()))
+        y = y[cells]
 
-    def register_time_step(self) -> None:
+        self.csv = TipFlux(path, y)
+        self.cells = cells
+
+    def register_time_step(self):
         fraction = np.asarray(
             self.model.equation_system.evaluate(self.component.fraction([self.sd]))
         ).ravel()
-        self.writer.writerow(
-            [
-                float(self.model.time_manager.time),
-                float(fraction[self.cells].mean()),
-            ]
+
+        self.csv.write(
+            self.model.time_manager.time,
+            fraction[self.cells],
         )
-        self.file.flush()
 
-    def close(self) -> None:
-        self.file.close()
+    def close(self):
+        self.csv.close()
 
+class MidlinePressure:
+    """Pressure profile along x at the fracture y-midline."""
 
-class PressureMidline:
-    """Write the latest pressure profile along x near the subdomain's y-midline."""
-
-    def __init__(self, model: Any, path: Path, *, subdomain: pp.Grid):
+    def __init__(self, model, path, *, subdomain):
         self.model = model
         self.sd = subdomain
         self.path = Path(path)
@@ -103,41 +122,75 @@ class PressureMidline:
 
         centers = subdomain.cell_centers
         y = centers[1]
-        y_mid = 0.5 * (y.min() + y.max())
-        distance = np.abs(y - y_mid)
-        self.cells = np.flatnonzero(np.isclose(distance, distance.min()))
-        self.cells = self.cells[np.argsort(centers[0, self.cells])]
 
-    def register_time_step(self) -> None:
+        y_mid = 0.5 * (y.min() + y.max())
+
+        distance = np.abs(y - y_mid)
+
+        self.cells = np.flatnonzero(np.isclose(distance, distance.min()))
+
+    def register_time_step(self):
         eq = self.model.equation_system
 
-        p = np.asarray(eq.evaluate(self.model.pressure([self.sd]))).ravel()
+        pressure = np.asarray(eq.evaluate(self.model.pressure([self.sd]))).ravel()
 
         x = self.sd.cell_centers[0, self.cells]
-        pressure = p[self.cells]
+        p = pressure[self.cells]
 
-        # Add left and right boundary pressures
-        faces = self.sd.face_centers
-        boundary = self.sd.tags["domain_boundary_faces"]
-        y_mid = np.mean(self.sd.cell_centers[1, self.cells])
+        # Group cells belonging to the same x-coordinate.
+        x_rounded = np.round(x, decimals=10)
+        unique_x, inverse = np.unique(x_rounded, return_inverse=True)
 
-        left = np.flatnonzero(boundary & np.isclose(faces[0], faces[0, boundary].min()))
-        right = np.flatnonzero(
-            boundary & np.isclose(faces[0], faces[0, boundary].max())
-        )
-
-        left = left[np.argmin(np.abs(faces[1, left] - y_mid))]
-        right = right[np.argmin(np.abs(faces[1, right] - y_mid))]
-
-        p_faces = np.asarray(eq.evaluate(self.model.pressure_trace([self.sd]))).ravel()
-
-        x = np.r_[faces[0, left], x, faces[0, right]]
-        pressure = np.r_[p_faces[left], pressure, p_faces[right]]
+        # Average pressure across the selected y-rows.
+        p_avg = np.bincount(inverse, weights=p) / np.bincount(inverse)
 
         with self.path.open("w", newline="") as f:
             writer = csv.writer(f)
             writer.writerow(["x", "pressure"])
-            writer.writerows(zip(x, pressure))
+            writer.writerows(zip(unique_x, p_avg))
 
-    def close(self) -> None:
+    def close(self):
+        pass
+
+
+class TransversePressure:
+    """Pressure profile along y at the fracture x-midline."""
+
+    def __init__(self, model, path, *, subdomain):
+        self.model = model
+        self.sd = subdomain
+        self.path = Path(path)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+
+        centers = subdomain.cell_centers
+        x = centers[0]
+
+        # x_mid = 0.5 * (x.min() + x.max())
+        x_mid = x.max()
+
+        # Select the nearest x-column(s)
+        distance = np.abs(x - x_mid)
+        self.cells = np.flatnonzero(np.isclose(distance, distance.min()))
+
+    def register_time_step(self):
+        eq = self.model.equation_system
+
+        pressure = np.asarray(eq.evaluate(self.model.pressure([self.sd]))).ravel()
+
+        y = self.sd.cell_centers[1, self.cells]
+        p = pressure[self.cells]
+
+        # Group cells belonging to the same y-coordinate
+        y_rounded = np.round(y, decimals=10)
+        unique_y, inverse = np.unique(y_rounded, return_inverse=True)
+
+        # Average pressure across the selected x-columns
+        p_avg = np.bincount(inverse, weights=p) / np.bincount(inverse)
+
+        with self.path.open("w", newline="") as f:
+            writer = csv.writer(f)
+            writer.writerow(["y", "pressure"])
+            writer.writerows(zip(unique_y, p_avg))
+
+    def close(self):
         pass

@@ -8,7 +8,7 @@ class MicroCache:
     PRESSURE_GRAD_ATOL = 1
 
     APERTURE_RTOL = 1e-3
-    APERTURE_ATOL = 1e-5
+    APERTURE_ATOL = 1e-6
 
     def __init__(self, database_path):
 
@@ -39,18 +39,27 @@ class MicroCache:
                     pressure_gradient REAL,
                     mean_aperture REAL,
                     scalar_solver_active INTEGER,
+                    flow_solver_active INTEGER,
                     flux REAL,
                     dispersion REAL,
-                    counter INTRGER
+                    counter INTEGER
                 )
             """
             )
+
+    def reset_counter(self):
+        with self._connect() as conn:
+            conn.execute("UPDATE micro_results SET counter = 0")
+            conn.commit()
+
+        print("MicroCache: All counters reset to zero.")
 
     def lookup(self, inputs):
 
         dp = float(inputs["pressure_gradient"])
         aperture = float(inputs["mean_aperture"])
         scalar_active = int(inputs["scalar_solver_active"])
+        flow_active = int(inputs["flow_solver_active"])
 
         dp_min = dp / (1.0 + self.PRESSURE_GRAD_RTOL) - self.PRESSURE_GRAD_ATOL
         dp_max = dp / (1.0 - self.PRESSURE_GRAD_RTOL) + self.PRESSURE_GRAD_ATOL
@@ -69,11 +78,13 @@ class MicroCache:
                 FROM micro_results
 
                 WHERE scalar_solver_active = ?
+                  AND flow_solver_active = ?
                   AND mean_aperture BETWEEN ? AND ?
                   AND pressure_gradient BETWEEN ? AND ?
                 """,
                 (
                     scalar_active,
+                    flow_active,
                     aperture_min,
                     aperture_max,
                     dp_min,
@@ -99,17 +110,19 @@ class MicroCache:
                     pressure_gradient,
                     mean_aperture,
                     scalar_solver_active,
+                    flow_solver_active,
                     flux,
                     dispersion,
                     counter
                 )
 
-                VALUES (?, ?, ?, ?, ?, 1)
+                VALUES (?, ?, ?, ?, ?, ?, 1)
                 """,
                 (
                     float(inputs["pressure_gradient"]),
                     float(inputs["mean_aperture"]),
                     int(inputs["scalar_solver_active"]),
+                    int(inputs["flow_solver_active"]),
                     float(result["flux"]),
                     float(result["dispersion"]),
                 ),

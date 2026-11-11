@@ -4,6 +4,8 @@ import numpy as np
 from pysimfrac import SimFrac
 from pathlib import Path
 import argparse
+from contextlib import redirect_stdout, redirect_stderr
+import os
 
 SEED = 42
 _ly = 10
@@ -31,9 +33,10 @@ def makeFracture(
         lambda_abs / _ly
     )  # determine the min. frequency; the larger l_0, the lower f_min
     fracture.params["H"]["value"] = 0.8  # common value for natural rock fracture
-    fracture.create_fracture()
-
-    fracture.compute_moments()
+    with open(os.devnull, "w") as devnull:
+        with redirect_stdout(devnull), redirect_stderr(devnull):
+            fracture.create_fracture()
+    # fracture.compute_moments()
     # fig, ax = fracture.plot_surface_pdf(surface="aperture")
     # fig.savefig(fname="surface")
 

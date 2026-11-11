@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-p_grads=(100)
+p_grads=(200)
+dts=(10)
+max_ts=(1000)
 
-for pressure_grad in "${p_grads[@]}"; do
-    # ./run_coupled_test.sh "$pressure_grad" 0 0 no_coupling
-    ./run_coupled_test.sh "$pressure_grad" 1 0 coupled_flow
-    # ./run_coupled_test.sh "$pressure_grad" 1 1 coupled_dispersion
+for i in "${!p_grads[@]}"; do
+    pressure_grad="${p_grads[$i]}"
+    dt="${dts[$i]}"
+    max_t="${max_ts[$i]}"
+
+    # ./run_coupled_test.sh "$pressure_grad" 0 0 no_coupling $dt $max_t
+    # ./run_coupled_test.sh "$pressure_grad" 1 0 coupled_flow $dt $max_t
+    ./run_coupled_test.sh "$pressure_grad" 1 1 coupled_dispersion $dt $max_t
 done
-
-# (
-#     cd 2d_flow_test_results
-#     python3 ../macro/plot_pressures.py
-# )

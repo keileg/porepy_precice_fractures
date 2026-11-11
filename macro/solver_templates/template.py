@@ -25,13 +25,13 @@ class ApertureProfile:
     aperture_mode = "{{ mesh.aperture }}"
     mean_aperture = {{ mesh.aperture_base_value }}
     aperture_amplitude = {{ mesh.aperture_amplitude }}
-    lengths = {{ bbox }}
+    lengths = {{ fbox }}
 
     def grid_aperture(self, grid: pp.Grid) -> np.ndarray:
         x = grid.cell_centers[0]
         y = grid.cell_centers[1]
-        fx = np.sin(np.pi * x / self.lengths[0])
-        fy = np.sin(np.pi * y / self.lengths[1])
+        fx = np.sin(np.pi * (x - self.lengths[0]) / (self.lengths[1] - self.lengths[0]))
+        fy = np.sin(np.pi * (y - self.lengths[2]) / (self.lengths[3] - self.lengths[2]))
         modes = {
             "constant": 0.0,
             "vary_in_x": fx,
@@ -53,20 +53,20 @@ class ApertureProfile:
 
 {% if dimension == 3 %}
 class ModifiedGeometry(ApertureProfile):
-    mesh_size = {{ mesh_size }}
+    mesh_size = np.array({{ mesh_size }}, dtype=float)[0]
     fracture_points = np.array(
         [
-            [0.1, 0.9, 0.9, 0.1],
-            [0.1, 0.1, 0.9, 0.9],
-            [0.5, 0.5, 0.5, 0.5],
+            [{{ fbox[0] }}, {{ fbox[1] }}, {{ fbox[1] }}, {{ fbox[0] }}],
+            [{{ fbox[2] }}, {{ fbox[2] }}, {{ fbox[3] }}, {{ fbox[3] }}],
+            [{{ fbox[4] }}, {{ fbox[4] }}, {{ fbox[5] }}, {{ fbox[5] }}],
         ], dtype=float,
-    ) * np.array({{ bbox }})[:, None]
+    )
 
     def set_domain(self) -> None:
         self._domain = pp.Domain(bounding_box={
-            "xmin": 0.0, "xmax": {{ bbox[0] }},
-            "ymin": 0.0, "ymax": {{ bbox[1] }},
-            "zmin": 0.0, "zmax": {{ bbox[2] }},
+            "xmin": {{ mbox[0] }}, "xmax": {{ mbox[1] }},
+            "ymin": {{ mbox[2] }}, "ymax": {{ mbox[3] }},
+            "zmin": {{ mbox[4] }}, "zmax": {{ mbox[5] }},
         })
 
     def set_fractures(self) -> None:
@@ -83,13 +83,13 @@ class ModifiedGeometry(ApertureProfile):
 class ModifiedGeometry(ApertureProfile):
     def set_geometry(self) -> None:
         bounds = {
-            "xmin": 0.0, "xmax": {{ bbox[0] }},
-            "ymin": 0.0, "ymax": {{ bbox[1] }},
+            "xmin": {{ fbox[0] }}, "xmax": {{ fbox[1] }},
+            "ymin": {{ fbox[2] }}, "ymax": {{ fbox[3] }},
         }
         self._domain = pp.Domain(bounding_box=bounds)
         grid = pp.CartGrid(
-            nx=np.array([int({{ bbox[0] }}/{{ mesh_size[0] }}),  int({{ bbox[1] }}/{{ mesh_size[1] }})]),
-            physdims=np.array({{ bbox }}),
+            nx=np.array([int(({{ fbox[1] }}-{{ fbox[0] }})/{{ mesh_size[0] }}),  int(({{ fbox[3] }}-{{ fbox[2] }})/{{ mesh_size[1] }})]),
+            physdims=np.array([{{ fbox[1] }}-{{ fbox[0] }}, {{ fbox[3] }}-{{ fbox[2] }}]),
         )
         self.mdg = pp.MixedDimensionalGrid()
         self.mdg.add_subdomains(grid)
@@ -130,7 +130,7 @@ class TracerBC(BoundaryConditionsMulticomponent):
         domain_sides = self.domain_boundary_sides(bg)
         values = np.zeros(bg.num_cells)
         # See section on scaling for explanation of the conversion.
-        values[domain_sides.west] = self.units.convert_units({{ p_grad }}*{{ bbox[0] }}, "Pa")
+        values[domain_sides.west] = self.units.convert_units({{ p_grad }}*({{ mbox[1] }} - {{ mbox[0]}}), "Pa")
         values[domain_sides.east] = self.units.convert_units(0, "Pa")
         return values
 
@@ -197,15 +197,22 @@ else:
     geometry_sd = model.mdg.subdomains(dim=3)[0]
 
 writers = []
-{% if write_to_csv.pressure_along_midline %}
+{% if write_to_csv.Pressure_along_midline %}
 writers.append(
-    PressureMidline(
+    MidlinePressure(
     model,
     "pressure_midline.csv",
     subdomain=fracture_sd,
 ))
 {% endif %}
-
+{% if write_to_csv.Pressure_along_transverse %}
+writers.append(
+    TransversePressure(
+    model,
+    "pressure_trans.csv",
+    subdomain=fracture_sd,
+))
+{% endif %}
 {% if dimension == 2 %}
     {% if write_to_csv.BTC_at_fracture_end or write_to_csv.BTC_at_geometry_end %}
 writers.append(BreakthroughCurve(
@@ -224,7 +231,6 @@ writers.append(FractureTipBTC(
     subdomain=fracture_sd,
 ))
     {% endif %}
-
     {% if write_to_csv.BTC_at_geometry_end %}
 writers.append(BreakthroughCurve(
     model,
