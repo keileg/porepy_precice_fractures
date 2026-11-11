@@ -17,7 +17,7 @@ from helpers.cubic_law import cubic_law_flux
 
 
 cGradTol = 1e-5
-pGradTol = 1e-1
+pGradTol = 1e-20
 
 switch_on_scalar_solver = os.getenv("solve_scalar", "False").lower()
 run_scalar_solver = switch_on_scalar_solver in ("true", "1", "yes", "y")
@@ -32,11 +32,10 @@ get_console().quiet = True
 
 class MicroSimulation:
     _shared_cache = MicroCache("./helpers/micro-cache/results.sqlite")
+    _shared_cache.reset_counter()
 
     def __init__(self, sim_id):
-        """
-        Constructor of MicroSimulation class.
-        """
+        """Constructor of MicroSimulation class."""
         self._sim_id = sim_id
         self._root = Path(f"./micro-runs/{sim_id}")
         self._root_path_flow = self._root / "flow"
@@ -53,40 +52,47 @@ class MicroSimulation:
 
         dx = 0.04
         dp = float(macro_data["pressure-grad"])
+        dp_abs = abs(dp)
         thickness = float(macro_data["aperture"])
         tracer_fraction_grad = float(macro_data["tracer-fraction-grad"])
-        print("micro input aperture:", abs(thickness), " and dp", abs(dp), flush=True)
 
-        flow_solver_active = run_flow_solver and abs(dp) > pGradTol
+        print(
+            f"micro sim={self._sim_id}, aperture={thickness:.16g}, "
+            f"signed dp={dp:.16g}",
+            flush=True,
+        )
+
+        flow_solver_active = run_flow_solver and dp_abs > pGradTol
         scalar_solver_active = (
             flow_solver_active
             and run_scalar_solver
             and abs(tracer_fraction_grad) > cGradTol
         )
         cache_inputs = {
-            "pressure_gradient": abs(dp),
+            "pressure_gradient": dp_abs,
             "mean_aperture": thickness,
             "scalar_solver_active": scalar_solver_active,
+            "flow_solver_active": flow_solver_active,
         }
 
-        micro_flux = 0
-        micro_dispersion = 0
+        micro_flux = 0.0
+        micro_dispersion = 0.0
+
+        if use_cache:
+            micro_flux_cached, micro_dispersion_cached = self._shared_cache.lookup(
+                cache_inputs
+            )
+            if micro_flux_cached is not None:
+                return {
+                    "flux": np.sign(dp) * micro_flux_cached,
+                    "dispersion": micro_dispersion_cached,
+                }
 
         if flow_solver_active:
-            if use_cache:
-                micro_flux_cached, micro_dispersion_cached = self._shared_cache.lookup(
-                    cache_inputs
-                )
-                if micro_flux_cached is not None:
-                    return {
-                        "flux": micro_flux_cached,
-                        "dispersion": micro_dispersion_cached,
-                    }
-
             self.copy_flow_case()
             fc = FoamCase(self._root_path_flow)
 
-            # generate fracture geometry and mesh
+            # Generate fracture geometry and mesh.
             x, y, t, b = makeFracture(
                 aperture=thickness * 1000,  # it uses mm
                 shear=1.0,
@@ -98,21 +104,19 @@ class MicroSimulation:
             make_fitted_from_top_bot(
                 x, y, t, b, self._root_path_flow / "system/blockMeshDict", 2, 16
             )
-
-            # set pressure difference between inlet and outlet
-            fc[0]["p"].boundary_field["inlet"].value = abs(dp * dx / 1000.0)
+            fc[0]["p"].boundary_field["inlet"].value = dp_abs * dx / 1000.0
 
             fc.run()
 
-            # read flux am outlet from postprocessing results
+            # Read outlet flux from postprocessing results.
             file = functionobject(
                 file_name="surfaceFieldValue.dat", folder="outletFlowRate"
             )
             fluxes = load_tables(source=file, dir_name=self._root_path_flow)
             flux = fluxes.iloc[-1]["sum(phi)"]  # m^3/s
-            micro_flux = flux / 0.01
+            micro_flux = abs(float(flux / 0.01))  # magnitude, per unit width
 
-            # read max.(Co) to be used for time step approximation in scalarTransportFoam
+            # Read max.(Co) to estimate scalarTransportFoam time step.
             file = functionobject(file_name="volFieldValue.dat", folder="fieldMaxCo")
             maxCo = load_tables(source=file, dir_name=self._root_path_flow).iloc[-1][
                 "max(Co)"
@@ -137,34 +141,29 @@ class MicroSimulation:
 
                 fs.run()
 
-                # read T flux at outlet
+                # Read T flux at outlet.
                 micro_dispersion = breakthrough_properties(
                     self._root_path_scalar, dx, "outletFlux"
                 )
 
                 fc.clean(check=True)
                 fs.clean(check=True)
-            else:
-                print("=====skip scalar solve==")
-                fc.clean(check=True)
-            if use_cache:
+
                 self._shared_cache.store(
                     cache_inputs, {"flux": micro_flux, "dispersion": micro_dispersion}
                 )
-                if scalar_solver_active:  # save the flow only solve too
-                    cache_inputs_flow = {
-                        "pressure_gradient": abs(dp),
-                        "mean_aperture": thickness,
-                        "scalar_solver_active": 0,
-                    }
-                    self._shared_cache.store(
-                        cache_inputs_flow, {"flux": micro_flux, "dispersion": 1e-9}
-                    )
+            else:
+                print("=====skip scalar solve==")
+                fc.clean(check=True)
+                self._shared_cache.store(
+                    cache_inputs,
+                    {"flux": micro_flux, "dispersion": 0.0},
+                )
         else:
             self.copy_flow_case()
             fc = FoamCase(self._root_path_flow)
 
-            # generate fracture geometry and mesh
+            # Generate fracture geometry and mesh.
             x, y, t, b = makeFracture(
                 aperture=thickness * 1000,  # it uses mm
                 shear=1.0,
@@ -174,10 +173,18 @@ class MicroSimulation:
                 lx=dx * 1000,
             )
 
-            micro_flux = cubic_law_flux(dp, t, b, method="T_harmonic_arithmetic")
+            micro_flux = cubic_law_flux(dp_abs, t, b)
 
-        # print("micro dispersion coefficient:", micro_dispersion, " bei flux", micro_flux," tracer grad:", abs(tracer_fraction_grad), " and dp", abs(dp))
-        return {"flux": micro_flux, "dispersion": micro_dispersion}
+            if dp_abs != 0.0:
+                self._shared_cache.store(
+                    cache_inputs,
+                    {"flux": micro_flux, "dispersion": 0.0},
+                )
+
+        return {
+            "flux": np.sign(dp) * micro_flux,
+            "dispersion": micro_dispersion,
+        }
 
     def copy_flow_case(self):
         if self._flow_case_created:
