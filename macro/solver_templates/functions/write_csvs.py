@@ -111,6 +111,7 @@ class FractureTipBTC:
     def close(self):
         self.csv.close()
 
+
 class MidlinePressure:
     """Pressure profile along x at the fracture y-midline."""
 

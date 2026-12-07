@@ -1,0 +1,14 @@
+{
+  "run_root": "dispersive_field",
+  "sweeps": [
+    {
+      "lx_mm": [40],
+      "mean_aperture": [1.0],
+      "factor": [2],
+      "nz": [20],
+      "pressure_grad": [2, 20, 200],
+      "lambda_abs": [2.0],
+      "amplitude": [0.2]
+    }
+  ]
+}

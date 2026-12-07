@@ -15,14 +15,19 @@ from shutil import copy2, copytree
 from foamlib import FoamCase, FoamFile
 from foamlib.postprocessing.load_tables import functionobject, load_tables
 
+import sys
+
+parent_dir = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(parent_dir))
+
 from micro.helpers.compute_dispersion import breakthrough_properties
 from micro.helpers.example_flow.makeFractureSTL import (
     makeFracture,
     make_fitted_from_top_bot,
 )
 
-BASE_CASE_FLOW = Path("../micro/example_flow")
-BASE_CASE_SCALAR = Path("../micro/example_scalar")
+BASE_CASE_FLOW = Path("../micro/helpers/example_flow")
+BASE_CASE_SCALAR = Path("../micro/helpers/example_scalar")
 
 
 @dataclass(frozen=True)

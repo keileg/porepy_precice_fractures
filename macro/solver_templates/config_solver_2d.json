@@ -1,0 +1,33 @@
+{
+    "coupled": true,
+    "couple_with_dispersion": true,
+    "mesh": {
+        "geometry_dimension": 2,
+        "frac_bounding_box": [
+            0.0,
+            1.0,
+            0.0,
+            0.05
+        ],
+        "matrix_bounding_box": [
+            0.0,
+            1.0,
+            0.0,
+            0.05
+        ],
+        "mesh_size": [
+            0.0125,
+            0.05
+        ],
+        "aperture": "constant",
+        "aperture_base_value": 0.001,
+        "aperture_amplitude": 0.2
+    },
+    "pressure_gradient": 2000.0,
+    "write_to_csv": {
+        "Pressure_along_midline": true,
+        "BTC_at_fracture_end": true,
+        "BTC_at_geometry_end": false,
+        "Pressure_along_transverse": false
+    }
+}

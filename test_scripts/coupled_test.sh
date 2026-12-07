@@ -10,7 +10,7 @@ for i in "${!p_grads[@]}"; do
     dt="${dts[$i]}"
     max_t="${max_ts[$i]}"
 
-    # ./run_coupled_test.sh "$pressure_grad" 0 0 no_coupling $dt $max_t
-    # ./run_coupled_test.sh "$pressure_grad" 1 0 coupled_flow $dt $max_t
-    ./run_coupled_test.sh "$pressure_grad" 1 1 coupled_dispersion $dt $max_t
+    # ./run_coupled_simulation.sh "$pressure_grad" 0 0 no_coupling $dt $max_t
+    # ./run_coupled_simulation.sh "$pressure_grad" 1 0 coupled_flow $dt $max_t
+    ./run_coupled_simulation.sh "$pressure_grad" 1 1 coupled_dispersion $dt $max_t
 done
