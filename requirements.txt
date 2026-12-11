@@ -1,4 +1,3 @@
-classy_blocks
 foamlib[postprocessing]
 matplotlib
 micro-manager-precice
@@ -6,4 +5,3 @@ numpy
 porepy[development] @ git+https://github.com/pmgbergen/porepy.git@305a86d
 pyprecice
 pysimfrac @ git+https://github.com/lanl/pySimFrac.git
-typing_extensions # required by classy_blocks
